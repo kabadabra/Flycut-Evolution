@@ -5,7 +5,6 @@ struct PaletteRow: View {
     let clip: Clip
     let selected: Bool
     let hovered: Bool
-    let showSource: Bool
     let showType: Bool
     let previewLength: Int
     let onClick: (Int) -> Void
@@ -53,11 +52,6 @@ struct PaletteRow: View {
                     contentPreview.lineLimit(1).truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let image = clip.image { Text("\(image.width) × \(image.height)").font(.caption).foregroundStyle(.secondary) }
-                    if showSource {
-                        Text(clip.sourceAppName ?? "Unknown source")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.tail)
-                    }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)

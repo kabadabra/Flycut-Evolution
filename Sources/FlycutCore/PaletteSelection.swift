@@ -7,18 +7,36 @@ public struct PaletteSelection: Sendable {
     public private(set) var selectedID: UUID?
     public private(set) var snapshotRevision = UUID()
     private var snapshot = HistorySnapshot(recent: [], favorites: [])
+    private var visibleRecents: [Clip] = []
+    private struct RecentTextKey: Hashable {
+        let text: Data
+        let formattedRTF: Data?
+        let pasteboardType: String
+    }
     public init() {}
     private var searchClips: [Clip]?
     public var allClips: [Clip] { snapshot.favorites + snapshot.recent }
-    public var filteredSourceClips: [Clip] { collection == .favorite ? snapshot.favorites : allClips }
+    public var filteredSourceClips: [Clip] { collection == .favorite ? snapshot.favorites : snapshot.favorites + visibleRecents }
     public var clips: [Clip] {
         if !query.isEmpty { return searchClips ?? [] }
-        return collection == .favorite ? snapshot.favorites : Array(snapshot.favorites.prefix(5)) + snapshot.recent
+        return collection == .favorite ? snapshot.favorites : Array(snapshot.favorites.prefix(5)) + visibleRecents
     }
     public func clip(id: UUID) -> Clip? { allClips.first { $0.id == id } }
     public mutating func setSearchResults(_ clips: [Clip]) { searchClips = clips; reconcile() }
     public var selected: Clip? { clips.first { $0.id == selectedID } }
-    public mutating func update(_ snapshot: HistorySnapshot) { self.snapshot = snapshot; snapshotRevision = UUID(); searchClips = nil; if query.isEmpty { reconcile() } }
+    public mutating func update(_ snapshot: HistorySnapshot) {
+        self.snapshot = snapshot
+        // Recents arrive newest first. Only group the presentation, keeping every stored ID.
+        var seen = Set<RecentTextKey>()
+        visibleRecents = snapshot.recent.filter { clip in
+            guard clip.contentKind == .text else { return true }
+            let key = RecentTextKey(text: Data(clip.text.utf8), formattedRTF: clip.formattedRTF, pasteboardType: clip.pasteboardType)
+            return seen.insert(key).inserted
+        }
+        snapshotRevision = UUID()
+        searchClips = nil
+        if query.isEmpty { reconcile() }
+    }
     public mutating func select(_ id: UUID?) { selectedID = id; reconcile() }
     public mutating func move(_ distance: Int) {
         let list = clips

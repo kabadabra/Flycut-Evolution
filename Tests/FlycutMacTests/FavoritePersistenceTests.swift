@@ -1,5 +1,4 @@
 import XCTest
-import SQLite3
 @testable import FlycutCore
 @testable import FlycutMac
 
@@ -12,7 +11,7 @@ import SQLite3
         let clip = Clip(id: UUID(), text: "saved", pasteboardType: "text", sourceAppName: nil, sourceBundleURL: nil,
                         capturedAt: nil, collection: .favorite, order: 0)
         try await disk.replaceAll(.init(recent: [], favorites: [clip]))
-        let failing = try SQLiteHistoryRepository(url: url, permissionMaintenance: { _ in throw HistoryError.database("Denied") }, metadataStep: sqlite3_step)
+        let failing = try SQLiteHistoryRepository(url: url, permissionMaintenance: { _ in throw HistoryError.database("Denied") })
         let memory = try SQLiteHistoryRepository()
         let persistence = HistoryPersistence(destination: failing)
         try await persistence.restore(into: memory)

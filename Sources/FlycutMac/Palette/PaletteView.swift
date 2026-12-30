@@ -78,7 +78,7 @@ struct PaletteView: View {
                             }
                             PaletteRow(clip: clip, selected: clip.id == model.selection.selectedID,
                                        hovered: clip.id == model.hoveredClipID,
-                                       showSource: model.showSource, showType: model.showTypes, previewLength: model.previewLength,
+                                       showType: model.showTypes, previewLength: model.previewLength,
                                        onClick: { count in
                                            hoverTask?.cancel()
                                            previewClipID = nil

@@ -15,7 +15,7 @@ Flycut Evolution is a free, open source clipboard manager for Mac. It keeps copi
 - **See images and file details.** Capture screenshots and copied images, view thumbnails and previews, and paste the captured image. Finder image previews include selectable filenames and full paths. Other copied files show their names and paths and paste their original file references when available.
 - **Extract image text locally.** Recognize text from images on your Mac for search, then copy the extracted text separately. Image capture is enabled on fresh installations and opt-in when upgrading an older text-only installation.
 - **Control what gets captured.** Exclude selected applications, ignore the next copy, or pause capture for 5, 15, or 60 minutes. Password fields and sensitive clipboard types are filtered before their contents are read.
-- **Keep history within your limits.** Repeated copies from the same source move one entry to the top. Recent and favorite limits stay fixed during capture, import, and sync. Lower limits apply immediately, with private recovery backups for saved history. Image storage has its own budget and protects image favorites from budget eviction.
+- **Keep history within your limits.** Recent history and search show the newest copy of identical text across apps. Matching requires the same formatting and pasteboard type. Grouped copies still count toward the saved history limit. Recent and favorite limits stay fixed during capture and sync. Lower limits apply immediately, with private recovery backups for saved history. Image storage has its own budget and protects image favorites from budget eviction.
 - **Sync with your Macs when you choose.** Optional private iCloud sync shares text, favorites, formatting, and file-reference metadata. Images have a separate opt-in on each Mac. Device settings stay local; file-reference sync does not upload document contents.
 - **Get signed updates and guided setup.** Check for Updates from Settings or the history menu. Automatic checks default off. Reopen setup whenever you want to review shortcuts, permissions, or the paste test.
 
@@ -29,7 +29,7 @@ Flycut Evolution requires **macOS 14 or later** on an **Apple Silicon or Intel M
 2. Open the app and allow clipboard access if macOS asks. To paste automatically into other apps, grant Flycut Evolution Accessibility access in **System Settings → Privacy & Security → Accessibility**. Without it, clicking a clipping still copies it for manual paste.
 3. To use Cloud Sync, turn it on in **Settings → Cloud Sync** after reviewing the upload notice, then enable it on your other Mac. Sync is optional; your history works locally without it.
 
-The [Flycut 2.0 release](https://github.com/kabadabra/Flycut/releases/tag/v2.0.0) remains available for older Macs. If you are upgrading, follow the [migration steps](#moving-to-flycut-evolution) below before removing the old app.
+The [Flycut 2.0 release](https://github.com/kabadabra/Flycut/releases/tag/v2.0.0) remains available for older Macs. If you are upgrading, follow the [upgrade steps](#moving-to-flycut-evolution) below before removing the old app.
 
 ## Everyday use
 
@@ -49,17 +49,13 @@ scripts/build-app.sh release
 scripts/verify-app.sh 'build/Export/Flycut Evolution.app'
 ```
 
-The preview has a separate `com.edynamics.flycut.preview` identity and data. Local bundles are ad hoc signed. The production bundle is `build/Export/Flycut Evolution.app`, identity `com.edynamics.flycut`, version `1.0.2`. Cloud Sync requires the production app to be signed with the Flycut CloudKit Developer ID profile. Opening it can start production migration; use the preview for routine development. See [developer notes](docs/DEVELOPING.md) and [release setup](RELEASE_SETUP.md).
+The preview has a separate `com.edynamics.flycut.preview` identity and data. Local bundles are ad hoc signed. The production bundle is `build/Export/Flycut Evolution.app`, identity `com.edynamics.flycut`. Cloud Sync requires the production app to be signed with the Flycut CloudKit Developer ID profile. Use the preview for routine development. See [developer notes](docs/DEVELOPING.md) and [release setup](RELEASE_SETUP.md).
 
 ## Moving to Flycut Evolution
 
-1. Quit every Flycut instance. Keep the old app and saved preferences until you have checked the import. If history was never saved, export any clippings you need before quitting the old version.
-2. Install the reviewed, signed `Flycut Evolution.app` from its DMG. Launch **/Applications/Flycut Evolution.app** explicitly by path so macOS does not choose the old `Flycut 2.0.app`.
-3. If Flycut finds an older saved source, review the migration preview: choose the current fork, an earlier `com.kabadabra.flycut` source, original sandboxed Flycut, or a selected `.plist`. If no source is available, setup skips the importer. You can still open it later from Settings. If container access is denied, use the file picker. Choose one source; imports are not silently combined.
-4. Check counts, unsupported settings, malformed entries, and the proposed destination. Existing destination data requires a merge or replace choice and a destination backup. The importer copies the source to a private backup and leaves the source untouched. Reimporting the same source is idempotent. Your configured recent and favorite limits remain fixed. Imports exceeding them create a private recovery backup before retaining the entries within those limits. A legacy “never save” setting keeps imported clips in memory unless you explicitly change the save mode.
-5. Verify recent clips, favorites, settings, and paste behavior. Keep the backup for recovery. **Only then remove the old Flycut 2.0.app**: both versions use `com.edynamics.flycut` and should not remain installed together. Disable any old login registration and set Open at Login in the new app as needed. Recheck Accessibility permission for the new app.
-
-The original upstream app uses a different identity, but running multiple clipboard managers during migration can confuse capture and paste behavior. Imported cloud flags never enable sync.
+1. Before quitting Flycut 2.0, export any clips you want to keep and back up your preferences. Starting with Evolution 1.0.3, the app no longer imports Flycut 2.0 history or settings.
+2. Quit the old app and disable its login item. The two apps share a bundle identifier.
+3. Install the signed app from its DMG and open **/Applications/Flycut Evolution.app** directly. Check Accessibility, paste behavior and Open at Login before removing the old app.
 
 ## Development tools
 

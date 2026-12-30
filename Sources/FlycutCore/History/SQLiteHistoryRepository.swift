@@ -6,20 +6,17 @@ public actor SQLiteHistoryRepository: HistoryRepository, ImageAssetRepository {
     nonisolated(unsafe) private let database: OpaquePointer
     private let url: URL?
     private let permissionMaintenance: @Sendable (URL) throws -> Void
-    private let metadataStep: @Sendable (OpaquePointer?) -> Int32
 
     public init(url: URL) throws {
-        try self.init(url: url, permissionMaintenance: Self.restrictPermissions, metadataStep: sqlite3_step)
+        try self.init(url: url, permissionMaintenance: Self.restrictPermissions)
     }
 
     internal init(
         url: URL,
-        permissionMaintenance: @escaping @Sendable (URL) throws -> Void,
-        metadataStep: @escaping @Sendable (OpaquePointer?) -> Int32
+        permissionMaintenance: @escaping @Sendable (URL) throws -> Void
     ) throws {
         self.url = url
         self.permissionMaintenance = permissionMaintenance
-        self.metadataStep = metadataStep
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
@@ -96,7 +93,6 @@ public actor SQLiteHistoryRepository: HistoryRepository, ImageAssetRepository {
     public init(inMemory: Void = ()) throws {
         url = nil
         permissionMaintenance = Self.restrictPermissions
-        metadataStep = sqlite3_step
         var handle: OpaquePointer?
         guard sqlite3_open_v2(":memory:", &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK, let handle else {
             defer { if let handle { sqlite3_close(handle) } }
@@ -118,26 +114,6 @@ public actor SQLiteHistoryRepository: HistoryRepository, ImageAssetRepository {
     }
 
     deinit { sqlite3_close(database) }
-
-    /// Inspect durable migration metadata without reading clipping rows, creating
-    /// a database, changing permissions, or enabling a writable connection.
-    public static func migrationMarker(at url: URL) throws -> MigrationMarker? {
-        do { _ = try FileManager.default.attributesOfItem(atPath: url.path) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
-        var handle: OpaquePointer?
-        let status = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil)
-        defer { if let handle { sqlite3_close(handle) } }
-        guard status == SQLITE_OK, let handle else { throw HistoryError.database("Unable to inspect migration metadata") }
-        let statement = try prepare(handle, "SELECT value FROM metadata WHERE key='migration'")
-        defer { sqlite3_finalize(statement) }
-        switch sqlite3_step(statement) {
-        case SQLITE_DONE: return nil
-        case SQLITE_ROW:
-            guard let value = text(statement, 0) else { throw HistoryError.database("Invalid migration metadata") }
-            return try JSONDecoder().decode(MigrationMarker.self, from: Data(value.utf8))
-        default: throw HistoryError.database("Unable to read migration metadata")
-        }
-    }
 
     public func snapshot() throws -> HistorySnapshot { try readSnapshot() }
 
@@ -211,15 +187,6 @@ public actor SQLiteHistoryRepository: HistoryRepository, ImageAssetRepository {
                 try insert(clip, position: position)
             }
         }
-        try Self.execute(database, "DELETE FROM metadata WHERE key='migration'")
-        if let marker = snapshot.migration {
-            let data = try JSONEncoder().encode(marker)
-            let value = String(decoding: data, as: UTF8.self)
-            let statement = try Self.prepare(database, "INSERT INTO metadata(key,value) VALUES('migration',?)")
-            defer { sqlite3_finalize(statement) }
-            try Self.bind(value, to: statement, at: 1)
-            try Self.step(statement, database)
-        }
     }
 
     private func insert(_ clip: Clip, position: Int) throws {
@@ -262,19 +229,7 @@ public actor SQLiteHistoryRepository: HistoryRepository, ImageAssetRepository {
             case .favorite: favorites.append(clip)
             }
         }
-        let metadata = try Self.prepare(database, "SELECT value FROM metadata WHERE key='migration'")
-        defer { sqlite3_finalize(metadata) }
-        var marker: MigrationMarker?
-        switch metadataStep(metadata) {
-        case SQLITE_ROW:
-            guard let value = Self.text(metadata, 0) else { throw HistoryError.database("Invalid migration metadata") }
-            marker = try JSONDecoder().decode(MigrationMarker.self, from: Data(value.utf8))
-        case SQLITE_DONE:
-            break
-        default:
-            throw HistoryError.database("Unable to read migration metadata")
-        }
-        return HistorySnapshot(recent: recent, favorites: favorites, migration: marker)
+        return HistorySnapshot(recent: recent, favorites: favorites)
     }
 
     private func imageByteCount(for hash: String) throws -> Int? {

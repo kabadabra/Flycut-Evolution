@@ -95,8 +95,7 @@ public struct CloudSyncLedger: Codable, Equatable, Sendable {
             return lhs == rhs ? $0.id.uuidString < $1.id.uuidString : lhs < rhs
         }
         return HistorySnapshot(recent: keptRecents.enumerated().map { Self.withOrder($0.element, $0.offset) },
-                               favorites: favorites.enumerated().map { Self.withOrder($0.element, $0.offset) },
-                               migration: snapshot.migration)
+                               favorites: favorites.enumerated().map { Self.withOrder($0.element, $0.offset) })
     }
 
     public mutating func acknowledge(_ ids: [UUID]) {

@@ -9,7 +9,6 @@ import FlycutPlatform
     @Published var cloudStatus: CloudSyncStatus = .off
     var apply: () -> Void = {}
     var cloudSyncNow: () -> Void = {}
-    var importLegacy: () -> Void = {}
     var recover: () -> Void = {}
     var checkForUpdates: () -> Void = {}
     var showSetup: () -> Void = {}
@@ -83,7 +82,6 @@ struct SettingsView: View {
                 if panel.runModal() == .OK { model.value.autoSaveToLocation = panel.url }
             }
             Text(model.value.autoSaveToLocation?.path ?? "Choose a folder to enable automatic exports. Disabled in save-never mode.").font(.caption)
-            Button("Import Legacy Flycut…", action: model.importLegacy)
             Button("Retry Saved History…", action: model.recover)
         }.padding() }
     }
@@ -157,7 +155,6 @@ struct SettingsView: View {
             Picker("Menu bar icon", selection: $model.value.menuIcon) {
                 Text("Clipboard").tag(0); Text("Scissors").tag(1); Text("Text").tag(2)
             }
-            Toggle("Show clipping source", isOn: $model.value.displayClippingSource)
             Toggle("Show full clipping preview on hover", isOn: $model.value.showHoverPreview)
             Stepper("Initial preview rows: \(model.value.menuPreviewCount)", value: $model.value.menuPreviewCount, in: 1...1000)
             Text("Show All, search and keyboard navigation reach the full history.").font(.caption)

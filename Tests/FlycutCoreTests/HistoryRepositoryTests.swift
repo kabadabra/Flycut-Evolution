@@ -162,16 +162,15 @@ final class HistoryRepositoryTests: XCTestCase {
         }
     }
 
-    func testDatabasePermissionsSchemaAndMigrationMarker() async throws {
+    func testDatabasePermissionsSchema() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("history.sqlite")
         let store = try SQLiteHistoryRepository(url: url)
-        let marker = MigrationMarker(sourceIdentity: "legacy-profile", importedAt: Date(timeIntervalSince1970: 456))
-        try await store.replaceAll(HistorySnapshot(recent: [], favorites: [], migration: marker))
+        try await store.replaceAll(HistorySnapshot(recent: [], favorites: []))
         let reopened = try SQLiteHistoryRepository(url: url)
         let snapshot = try await reopened.snapshot()
-        XCTAssertEqual(snapshot.migration, marker)
+        XCTAssertTrue(snapshot.recent.isEmpty)
         let directoryMode = try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int
         let fileMode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
         XCTAssertEqual(directoryMode, 0o700)
@@ -312,60 +311,32 @@ final class HistoryRepositoryTests: XCTestCase {
         XCTAssertEqual(Set(final.recent.map(\.id)), Set([first.id, second.id]))
     }
 
-    func testCapturePreservesMigrationWrittenByDirectRepositoryWriter() async throws {
-        let repository = CoordinatedMigrationRepository()
+    func testCapturePreservesConcurrentReplacement() async throws {
+        let repository = CoordinatedReplacementRepository()
         let service = HistoryService(repository: repository)
         let incoming = clip("new")
-        let marker = MigrationMarker(sourceIdentity: "legacy", importedAt: Date(timeIntervalSince1970: 999))
         let capture = Task { try await service.capture(incoming) }
         await repository.waitForOperationStart()
-        try await repository.replaceAll(HistorySnapshot(recent: [clip("imported")], favorites: [], migration: marker))
+        try await repository.replaceAll(HistorySnapshot(recent: [clip("imported")], favorites: []))
         _ = try await capture.value
         let final = await repository.current()
-        XCTAssertEqual(final.migration, marker)
         XCTAssertEqual(Set(final.recent.map(\.text)), Set(["new", "imported"]))
     }
 
-    func testPermissionMaintenanceFailureRollsBackHistoryAndMarker() async throws {
+    func testPermissionMaintenanceFailureRollsBackHistory() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("history.sqlite")
         let original = clip("original")
-        let marker = MigrationMarker(sourceIdentity: "original-source", importedAt: Date(timeIntervalSince1970: 1))
         let baseline = try SQLiteHistoryRepository(url: url)
-        try await baseline.replaceAll(HistorySnapshot(recent: [original], favorites: [], migration: marker))
-        let failing = try SQLiteHistoryRepository(url: url, permissionMaintenance: { _ in throw ControlledHistoryFailure.permission }, metadataStep: sqlite3_step)
+        try await baseline.replaceAll(HistorySnapshot(recent: [original], favorites: []))
+        let failing = try SQLiteHistoryRepository(url: url, permissionMaintenance: { _ in throw ControlledHistoryFailure.permission })
         do {
-            try await failing.replaceAll(HistorySnapshot(recent: [clip("replacement")], favorites: [], migration: nil))
+            try await failing.replaceAll(HistorySnapshot(recent: [clip("replacement")], favorites: []))
             XCTFail("Expected permission maintenance failure")
         } catch {
             let after = try await baseline.snapshot()
             XCTAssertEqual(after.recent.map(\.id), [original.id])
-            XCTAssertEqual(after.migration, marker)
-        }
-    }
-
-    func testMetadataStepErrorPropagatesAndCannotEraseMigrationMarker() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("history.sqlite")
-        let marker = MigrationMarker(sourceIdentity: "imported", importedAt: Date(timeIntervalSince1970: 2))
-        let baseline = try SQLiteHistoryRepository(url: url)
-        try await baseline.replaceAll(HistorySnapshot(recent: [], favorites: [], migration: marker))
-        let failing = try SQLiteHistoryRepository(url: url, permissionMaintenance: { _ in }, metadataStep: { _ in SQLITE_IOERR })
-        do {
-            _ = try await failing.snapshot()
-            XCTFail("Expected metadata read failure")
-        } catch {
-            XCTAssertNotNil(error as? HistoryError)
-        }
-        do {
-            _ = try await failing.apply(.insert(clip("must-not-commit")))
-            XCTFail("Expected apply to fail before modifying history")
-        } catch {
-            let after = try await baseline.snapshot()
-            XCTAssertEqual(after.migration, marker)
-            XCTAssertTrue(after.recent.isEmpty)
         }
     }
 }
@@ -399,7 +370,7 @@ private actor SuspendedReadHistoryRepository: HistoryRepository {
     func current() -> HistorySnapshot { value }
 }
 
-private actor CoordinatedMigrationRepository: HistoryRepository {
+private actor CoordinatedReplacementRepository: HistoryRepository {
     private var value = HistorySnapshot(recent: [], favorites: [])
     private var started = false
     private var startedWaiter: CheckedContinuation<Void, Never>?
@@ -410,7 +381,7 @@ private actor CoordinatedMigrationRepository: HistoryRepository {
         await withCheckedContinuation { startedWaiter = $0 }
     }
 
-    private func waitForMigration() async {
+    private func waitForReplacement() async {
         started = true
         startedWaiter?.resume()
         startedWaiter = nil
@@ -419,7 +390,7 @@ private actor CoordinatedMigrationRepository: HistoryRepository {
 
     func snapshot() async throws -> HistorySnapshot {
         let stale = value
-        await waitForMigration()
+        await waitForReplacement()
         return stale
     }
 
@@ -428,7 +399,7 @@ private actor CoordinatedMigrationRepository: HistoryRepository {
     }
 
     func update(_ body: @Sendable (inout HistorySnapshot) throws -> Void) async throws -> HistorySnapshot {
-        await waitForMigration()
+        await waitForReplacement()
         try body(&value)
         return value
     }

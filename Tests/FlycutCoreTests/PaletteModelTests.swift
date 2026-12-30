@@ -5,6 +5,38 @@ final class PaletteModelTests: XCTestCase {
     private func clip(_ text: String, _ collection: CollectionKind = .recent) -> Clip {
         Clip(id: UUID(), text: text, pasteboardType: "public.utf8-plain-text", sourceAppName: nil, sourceBundleURL: nil, capturedAt: nil, collection: collection, order: 0)
     }
+    func testRecentGroupingPreservesOriginalsAndUsesNewestForNavigationAndSearch() {
+        let newest = clip("Alpha"), other = clip("Beta"), favorite = clip("Alpha", .favorite)
+        let older = Clip(id: UUID(), text: newest.text, pasteboardType: newest.pasteboardType,
+                         sourceAppName: "Another app", sourceBundleURL: nil, capturedAt: nil, collection: .recent, order: 1)
+        var state = PaletteSelection()
+        state.update(.init(recent: [newest, older, other], favorites: [favorite]))
+        XCTAssertEqual(state.allClips, [favorite, newest, older, other])
+        XCTAssertEqual(state.clips, [favorite, newest, other])
+        state.selectDigit(3)
+        XCTAssertEqual(state.selectedID, other.id)
+        state.query = "Alpha"
+        state.setSearchResults(ClipSearch.search(state.query, in: state.filteredSourceClips).map(\.clip))
+        XCTAssertEqual(Set(state.clips.map(\.id)), [favorite.id, newest.id])
+        state.query = ""
+        state.update(.init(recent: [older, other], favorites: [favorite]))
+        XCTAssertEqual(state.clips, [favorite, older, other])
+    }
+
+    func testGroupingPreservesFormattingTypesFilesAndDifferentTextBeyondPreview() throws {
+        let prefix = String(repeating: "a", count: 50)
+        func item(_ type: String, rtf: Data? = nil, files: [ClipFile]? = nil) -> Clip {
+            Clip(id: UUID(), text: prefix, pasteboardType: type, sourceAppName: nil, sourceBundleURL: nil,
+                 capturedAt: nil, collection: .recent, order: 0, formattedRTF: rtf, files: files)
+        }
+        let file = try ClipFile(url: URL(fileURLWithPath: "/tmp/example"))
+        let recent = [item("text"), item("text", rtf: Data([1])), item("other"), clip(prefix + "b"),
+                      clip(prefix + "c"), item("file", files: [file]), item("file", files: [file])]
+        var state = PaletteSelection()
+        state.update(.init(recent: recent, favorites: []))
+        XCTAssertEqual(state.clips, recent)
+    }
+
     func testFilteringResetsMissingSelectionAndKeepsStableIdentity() {
         let a = clip("Alpha"), b = clip("Beta"), f = clip("Favorite", .favorite)
         var state = PaletteSelection()

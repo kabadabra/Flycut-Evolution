@@ -25,7 +25,7 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "FlycutMac", dependencies: ["FlycutCore", "FlycutPlatform"], linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
-        .testTarget(name: "FlycutCoreTests", dependencies: ["FlycutCore"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "FlycutCoreTests", dependencies: ["FlycutCore"]),
         .testTarget(name: "FlycutMacTests", dependencies: ["FlycutMac", "FlycutCore"]),
         .testTarget(name: "FlycutPlatformTests", dependencies: ["FlycutPlatform", "FlycutCore"]),
     ],

@@ -35,13 +35,10 @@ import FlycutPlatform
     private var terminating = false
     private let login: LoginItemService
     private var settingsWindow: NSWindow?
-    private var importWindow: NSWindow?
     private var settingsEditor: SettingsModel?
-    private var migration: MigrationCoordinator?
     private var sessionStartedNever = false
     private let bundleIdentity: String
     private let storageDirectory: URL?
-    private let legacyHomeDirectory: URL
     private let confirmRecovery: @MainActor (HistorySnapshot, HistorySnapshot) -> Bool
     /// Shared settings entry point.
     var showSettings: (() -> Void)?
@@ -53,17 +50,14 @@ import FlycutPlatform
     }
 
     init(bundleIdentifier: String?, storageDirectory: URL? = nil,
-         legacyHomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
          defaultsFactory: (String) -> UserDefaults? = { UserDefaults(suiteName: $0) },
          repository: SQLiteHistoryRepository? = nil,
          login: LoginItemService = LoginItemService(),
          confirmRecovery: @escaping @MainActor (HistorySnapshot, HistorySnapshot) -> Bool = AppCoordinator.askToRecover) {
         bundleIdentity = bundleIdentifier ?? "com.edynamics.flycut.preview"
         self.storageDirectory = storageDirectory
-        self.legacyHomeDirectory = legacyHomeDirectory
         self.confirmRecovery = confirmRecovery
         self.login = login
-        // Never write v3 settings into the legacy source preferences domain.
         guard let defaults = defaultsFactory(Self.settingsDomain(for: bundleIdentifier)) else {
             fatalError("Unable to initialize isolated settings storage")
         }
@@ -185,12 +179,7 @@ import FlycutPlatform
             let current = try await coordinator.repository.snapshot()
             coordinator.model.updateSnapshot(current)
             for clip in current.recent + current.favorites where clip.image?.recognitionState == .pending { coordinator.recognition?.enqueue(clip) }
-            do {
-                if try await coordinator.shouldOfferMigration() { coordinator.openImport(discover: true) }
-                else if !coordinator.wasEstablishedInstallation && !coordinator.settingsStore.loadSetup().handled { coordinator.openSetup() }
-            } catch {
-                coordinator.model.storageWarning = "Previous migration status could not be read. Saved history was left untouched. Use Settings to retry saved history or review an explicit import."
-            }
+            if coordinator.shouldOfferSetup { coordinator.openSetup() }
         }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -569,8 +558,8 @@ import FlycutPlatform
 
     /// Reads a complete disk snapshot before granting writes. A cancelled or failed
     /// recovery leaves the working session and unread destination unchanged.
-    private func prepareSaving(force: Bool = false) async throws -> (ready: Bool, restored: HistorySnapshot?) {
-        if settings.saveMode != .never && persistence != nil && model.storageWarning == nil && !sessionStartedNever && !force { return (true, nil) }
+    private func prepareSaving(force: Bool = false) async throws -> Bool {
+        if settings.saveMode != .never && persistence != nil && model.storageWarning == nil && !sessionStartedNever && !force { return true }
         persistence = nil
         model.storageWarning = "Saving is paused until saved history is loaded successfully. Export session clippings before quitting or retry in Settings."
         let disk = try SQLiteHistoryRepository(url: try supportDirectory().appendingPathComponent("history.sqlite"))
@@ -579,23 +568,18 @@ import FlycutPlatform
         try await gate.restore(into: staging)
         let saved = try await staging.snapshot()
         let current = try await repository.snapshot()
-        if !saved.recent.isEmpty || !saved.favorites.isEmpty || saved.migration != nil {
-            guard confirmRecovery(current, saved) else { return (false, nil) }
+        if !saved.recent.isEmpty || !saved.favorites.isEmpty {
+            guard confirmRecovery(current, saved) else { return false }
             try await repository.replaceAll(saved, assets: staging.exportAssets(for: saved))
             _ = try await history.normalizeRecents(backupTo: try deduplicationBackupURL())
             _ = try await history.enforceCapacities(backupTo: capacityBackupURL())
         }
         configure(settings)
         persistence = gate; sessionStartedNever = false; model.storageWarning = nil
-        return (true, (!saved.recent.isEmpty || !saved.favorites.isEmpty || saved.migration != nil) ? saved : nil)
+        return true
     }
 
-    func shouldOfferMigration() async throws -> Bool {
-        guard bundleIdentity == "com.edynamics.flycut" else { return false }
-        // Read only marker metadata; save-never must not restore clipboard rows.
-        guard try SQLiteHistoryRepository.migrationMarker(at: supportDirectory().appendingPathComponent("history.sqlite")) == nil else { return false }
-        return !LegacySourceDiscovery.discover(home: legacyHomeDirectory).sources.isEmpty
-    }
+    var shouldOfferSetup: Bool { !wasEstablishedInstallation && !settingsStore.loadSetup().handled }
 
     /// Apply the same recovered capacity floor to the editor proposal that will
     /// configure the next capture. A separate later reduction remains possible.
@@ -608,8 +592,7 @@ import FlycutPlatform
             message = "Cloud Sync saves local history after each change."
         }
         if proposed.saveMode != .never {
-            let preparation = try await prepareSaving()
-            guard preparation.ready else { return "Changes cancelled. Export session history before loading saved history." }
+            guard try await prepareSaving() else { return "Changes cancelled. Export session history before loading saved history." }
 
         }
         if proposed.openAtLogin != settings.openAtLogin {
@@ -683,66 +666,14 @@ import FlycutPlatform
                 } catch { editor.message = "Changes could not be applied. Saved history is safe; check storage access and retry." }
             }
         }
-        editor.importLegacy = { [weak self] in self?.openImport(discover: self?.bundleIdentity == "com.edynamics.flycut") }
         editor.recover = { [weak self, weak editor] in
             self?.enqueue { coordinator in
                 do {
-                    if try await coordinator.prepareSaving(force: true).ready { editor?.value = coordinator.settings; editor?.message = "Saved history loaded. Choose a save mode and Apply Changes." } else { editor?.message = "Recovery cancelled. Saved history was left untouched; this session remains in memory until recovery succeeds." }
+                    if try await coordinator.prepareSaving(force: true) { editor?.value = coordinator.settings; editor?.message = "Saved history loaded. Choose a save mode and Apply Changes." } else { editor?.message = "Recovery cancelled. Saved history was left untouched; this session remains in memory until recovery succeeds." }
                 } catch { editor?.message = "Saved history is still unreadable and was left untouched. Export session clippings before quitting." }
             }
         }
         settingsWindow = makeWindow(title: "Flycut Settings", view: SettingsView(model: editor))
-    }
-    private func openImport(discover: Bool) {
-        if let importWindow { importWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return }
-        do {
-            let coordinator: MigrationCoordinator
-            if let migration { coordinator = migration } else {
-                coordinator = MigrationCoordinator(destination: repository, backupDirectory: try supportDirectory().appendingPathComponent("Migration Backups"), memoryDestination: repository)
-                migration = coordinator
-            }
-            let found = discover ? LegacySourceDiscovery.discover(home: legacyHomeDirectory) : nil
-            let editor = ImportModel(coordinator: coordinator, working: repository, sources: found?.sources ?? [])
-            if !(found?.inaccessibleSources.isEmpty ?? true) { editor.error = "Some legacy sources need file access. Use Choose Preferences File to select them." }
-            editor.close = { [weak self] in self?.importWindow?.close(); self?.importWindow = nil }
-            editor.performImport = { [weak self] editor in
-                guard let self, let source = editor.decision.selectedSource, editor.decision.beginImport() else { return }
-                editor.busy = true
-                let acceptedChoice = editor.decision.choice
-                let acceptedMode = editor.decision.persistentSaveMode
-                let acceptedReport = editor.report
-                enqueue { owner in
-                    defer { editor.busy = false }
-                    do {
-                        // Preparing disk history can change the destination: require a new preview.
-                        let before = try await owner.repository.snapshot()
-                        if acceptedReport?.inMemoryOnly == false {
-                            guard try await owner.prepareSaving().ready else { editor.decision.failed(); editor.error = "Import cancelled before any source or history was changed."; return }
-                            let after = try await owner.repository.snapshot()
-                            if before != after { editor.decision.failed(); editor.preview(); return }
-                        }
-                        let result = try await coordinator.import(source: source, choice: acceptedChoice, persistentSaveMode: acceptedMode, expectedSourceFingerprint: acceptedReport?.sourceFingerprint, expectedDestinationFingerprint: acceptedReport?.destinationFingerprint)
-                        _ = try await owner.history.normalizeRecents()
-                        var adopted = result.settingsForAdoption(preserving: owner.settings)
-                        adopted.recentCapacity = owner.settings.recentCapacity
-                        adopted.favoriteCapacity = owner.settings.favoriteCapacity
-                        adopted.openAtLogin = owner.settings.openAtLogin
-                        adopted.appearance = owner.settings.appearance
-                        adopted.rememberPause = owner.settings.rememberPause
-                        adopted.autoSaveToLocation = owner.settings.autoSaveToLocation
-                        adopted.saveForgottenClippings = owner.settings.saveForgottenClippings
-                        adopted.saveForgottenFavorites = owner.settings.saveForgottenFavorites
-                        adopted.cloudSyncEnabled = owner.settings.cloudSyncEnabled
-                        owner.configure(adopted)
-                        _ = try await owner.history.enforceCapacities(backupTo: owner.settings.saveMode == .never ? nil : owner.capacityBackupURL())
-                        if owner.settings.saveMode == .afterEachClip { try await owner.persist(owner.repository.snapshot()) }
-                        editor.report = result; editor.complete = true; editor.decision.failed(); editor.error = nil
-                        owner.settingsEditor?.value = owner.settings
-                    } catch { editor.decision.failed(); editor.error = "Import failed. Your source is unchanged. The source or destination may have changed, or file access failed. Retry the preview and confirm again." }
-                }
-            }
-            importWindow = makeWindow(title: "Import Legacy Flycut", view: MigrationView(model: editor))
-        } catch { model.message = "Could not open import. Check access to Application Support." }
     }
     private func openSetup() {
         if let setupWindow, setupWindow.isVisible { setupWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return }

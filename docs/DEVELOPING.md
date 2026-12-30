@@ -2,7 +2,7 @@
 
 ## Swift app
 
-Use Xcode 27.0 with Swift 6.4. The package uses Swift 6 language mode and targets macOS 14 or later. Open `Package.swift` in Xcode. `FlycutCore` owns history, settings, and migration; `FlycutPlatform` adapts macOS services and CloudKit; `FlycutMac` contains the AppKit and SwiftUI interface.
+Use Xcode 27.0 with Swift 6.4. The package uses Swift 6 language mode and targets macOS 14 or later. Open `Package.swift` in Xcode. `FlycutCore` owns history and settings; `FlycutPlatform` adapts macOS services and CloudKit; `FlycutMac` contains the AppKit and SwiftUI interface.
 
 ```sh
 swift test
@@ -15,7 +15,7 @@ Debug builds use the separate `com.edynamics.flycut.preview` identity. Release b
 
 ## Manual release checks
 
-Use disposable text and a test Mac to verify migration, search, keyboard navigation, one-click paste, plain-text paste, preview hover and its Appearance toggle, favorites, Cloud Sync in both directions, deletion sync, light and dark appearance, full-screen Spaces, Accessibility prompts, and Login Items on macOS 27. Install the signed, notarized DMG on a second Mac and verify its contained app. Record results in [Swift QA](QA-swift.md) before publication.
+Use disposable text and a test Mac to verify setup, grouped search results, keyboard navigation, one-click paste, plain-text paste, preview hover and its Appearance toggle, favorites, Cloud Sync in both directions, deletion sync, light and dark appearance, full-screen Spaces, Accessibility prompts, and Login Items on macOS 27. Install the signed, notarized DMG on a second Mac and verify its contained app. Record results in [Swift QA](QA-swift.md) before publication.
 
 ## QMD
 
@@ -23,7 +23,7 @@ From the repository root, set up a local documentation collection:
 
 ```sh
 qmd collection add "$PWD" --name flycut-evolution --mask '**/*.md'
-qmd context add qmd://flycut-evolution/ 'Flycut Evolution macOS clipboard manager: build, migration, Cloud Sync, release, and developer documentation.'
+qmd context add qmd://flycut-evolution/ 'Flycut Evolution macOS clipboard manager: build, setup, Cloud Sync, release, and developer documentation.'
 qmd update
 qmd embed
 qmd search 'pasteboard' -c flycut-evolution
@@ -77,6 +77,6 @@ A receiving Mac rejects an image-sync collection exceeding its configured budget
 
 Update feed generation rejects a credential that differs from the public key in an archived app and verifies every enclosure signature against that bundled public key, as well as the signed feed.
 
-History capacities are fixed preferences. Startup, recovery, import, and cloud merge enforce the chosen recent/favorite capacities; they never raise those preferences automatically. Explicit reductions apply immediately. Persistent sessions save a private JSON backup including PNG assets before capacity eviction, and enabled automatic exports are honored. Save-never sessions keep capacity enforcement in memory without writing backups. Cloud journals record overflow evictions as tombstones so subsequent merges do not restore those same records. Legacy replacement backups also contain image assets; budget reduction archives evicted PNGs before removing them and aborts on export failure.
+History capacities are fixed preferences. Startup, recovery, and cloud merge enforce the chosen recent/favorite capacities; they never raise those preferences automatically. Explicit reductions apply immediately. Persistent sessions save a private JSON backup including PNG assets before capacity eviction, and enabled automatic exports are honored. Save-never sessions keep capacity enforcement in memory without writing backups. Cloud journals record overflow evictions as tombstones so subsequent merges do not restore those same records. Budget reduction archives evicted PNGs before removing them and aborts on export failure.
 
 Finder file URLs are captured as structured `ClipFile` references (up to 100 per copy), never inferred from text filenames. SQLite schema 5 adds nullable file metadata and upgrades existing text/image rows without changing their content. A single readable image file within the existing image limits is normalized and stored with its reference; image capture disabled, unsupported files, and multiple-file selections retain references only. File reads run off the main actor, are bounded to 16 MiB + 1, and check pause/exclusions/settings before starting and again before delivery. File images paste the stored PNG even after the original moves. Other files paste NSURL objects through normal Command–V without a text-field requirement; missing originals leave the clipboard unchanged. Full paths remain metadata, and file content is never uploaded by file-reference sync. Paths from another Mac may be unavailable locally. Hover previews use the bounded thumbnail cache and selectable filename/path text.

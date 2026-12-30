@@ -2,6 +2,8 @@
 
 ## 1.0.3
 
+- Recent history and search group copies with identical text, formatting and pasteboard type across apps. The list hides source labels. Favorites and stored copies remain intact.
+- Removed the Flycut 2.0 importer. Export any clips you need before quitting Flycut 2.0.
 - Flycut now saves only changed Cloud Sync entries and record metadata. Routine sync progress no longer rewrites the clipboard journal.
 - Large histories spend less time sorting old deletion markers. Flycut keeps those markers to prevent deleted clips from returning when another Mac reconnects.
 - The first Cloud Sync save verifies and converts the local journal to SQLite. The CloudKit record format stays the same. Older builds cannot read the converted journal, so back up your Flycut application support folder before upgrading if you may need to downgrade.

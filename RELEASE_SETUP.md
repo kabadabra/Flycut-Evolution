@@ -39,7 +39,7 @@ Do not commit credentials. The workflow uses temporary private files and a tempo
 
 1. Use Xcode 27.0 / Swift 6.4. Run `swift test`, `scripts/build-app.sh debug`, `scripts/build-app.sh release`, and `scripts/verify-app.sh 'build/Export/Flycut Evolution.app'`.
 2. Check `App/AppInfo.plist`: production ID `com.edynamics.flycut`, version and build version matching the release tag, minimum macOS `14.0`. Version tags supply a strictly numeric `VERSION` environment value to the bundler; branch dry runs use the committed plist version. Update both plist version fields and the matching `## X.Y.Z` changelog section for each release.
-3. Complete and record the manual gates in [developer notes](docs/DEVELOPING.md): migration, menu/palette, keyboard/paste, privacy, Accessibility, Login Items, Cloud Sync between two Macs, and macOS 27 installation.
+3. Complete and record the manual gates in [developer notes](docs/DEVELOPING.md): setup, menu/palette, keyboard/paste, privacy, Accessibility, Login Items, Cloud Sync between two Macs, and macOS 27 installation.
 4. Run the reviewed commit through CI and manually dispatch **Build and Release**. Download the `Flycut-Evolution-dmg` artifact. This signs and notarizes but does not publish.
 5. Verify the downloaded DMG and mounted app, then complete an installation test using a disposable profile or test Mac. Do not replace a daily-use app until review is complete.
 
@@ -56,9 +56,9 @@ VERSION=1.0.2 REQUIRE_DEVELOPER_ID=1 REQUIRE_NOTARIZATION=1 \
 
 ## Publish after approval
 
-After every gate passes, push the matching `vX.Y.Z` tag from the reviewed commit. Only the tag-push event may create a GitHub Release. The DMG contains **Flycut Evolution.app** and an Applications shortcut. Release notes include the exact matching changelog section, contributor credits, macOS requirements and migration instructions. Preserve the [v2.0.0 release](https://github.com/kabadabra/Flycut/releases/tag/v2.0.0) for older Macs.
+After every gate passes, push the matching `vX.Y.Z` tag from the reviewed commit. Only the tag-push event may create a GitHub Release. The DMG contains **Flycut Evolution.app** and an Applications shortcut. Release notes include the exact matching changelog section, contributor credits, macOS requirements and upgrade instructions. Preserve the [v2.0.0 release](https://github.com/kabadabra/Flycut/releases/tag/v2.0.0) for older Macs.
 
-Flycut remains free and MIT licensed, maintained by Emerging Dynamics, with credit to TermiT/Flycut, Jumpcut and merged contributors. Cloud Sync is opt-in and uses the user's private iCloud database. The production Swift app shares the 2.0 identity: quit the old app, explicitly launch the new app, verify migration and backups, then remove the old `Flycut 2.0.app`. See the [upgrade guide](readme.md#moving-to-flycut-evolution).
+Flycut remains free and MIT licensed, maintained by Emerging Dynamics, with credit to TermiT/Flycut, Jumpcut and merged contributors. Cloud Sync is opt-in and uses the user's private iCloud database. The production Swift app shares the 2.0 identity: export needed clips before quitting the old app, explicitly launch the new app, verify paste behavior, then remove the old `Flycut 2.0.app`. See the [upgrade guide](readme.md#moving-to-flycut-evolution).
 
 ## Signed update releases
 

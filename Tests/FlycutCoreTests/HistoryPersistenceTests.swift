@@ -3,31 +3,7 @@ import SQLite3
 @testable import FlycutCore
 
 final class HistoryPersistenceTests: XCTestCase {
-    func testMarkerInspectionDoesNotReadClipsAndDoesNotHideCorruptMetadata() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("history.sqlite")
-        let disk = try SQLiteHistoryRepository(url: url)
-        let marker = MigrationMarker(sourceIdentity: "synthetic", importedAt: Date(timeIntervalSince1970: 123))
-        try await disk.replaceAll(HistorySnapshot(recent: [], favorites: [], migration: marker))
-        var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
-        defer { sqlite3_close(db) }
-        XCTAssertEqual(sqlite3_exec(db, "DROP TABLE clips", nil, nil, nil), SQLITE_OK)
-        // A full snapshot would fail here. Metadata inspection still succeeds.
-        XCTAssertEqual(try SQLiteHistoryRepository.migrationMarker(at: url)?.sourceIdentity, marker.sourceIdentity)
-        XCTAssertEqual(sqlite3_exec(db, "UPDATE metadata SET value='invalid-json' WHERE key='migration'", nil, nil, nil), SQLITE_OK)
-        XCTAssertThrowsError(try SQLiteHistoryRepository.migrationMarker(at: url))
-        XCTAssertEqual(sqlite3_exec(db, "DELETE FROM metadata WHERE key='migration'", nil, nil, nil), SQLITE_OK)
-        XCTAssertNil(try SQLiteHistoryRepository.migrationMarker(at: url))
-    }
-    func testMarkerInspectionDoesNotCreateAbsentDatabase() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let url = folder.appendingPathComponent("history.sqlite")
-        XCTAssertNil(try SQLiteHistoryRepository.migrationMarker(at: url))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
-    }
-    func testMalformedSavedMetadataSurvivesRestoreFailureAndQuitSave() async throws {
+    func testObsoleteImportMetadataCannotBlockOrBeErasedByHistorySaves() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("history.sqlite")
@@ -40,13 +16,32 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(db, "INSERT INTO metadata(key,value) VALUES('migration','malformed-json')", nil, nil, nil), SQLITE_OK)
         let working = try SQLiteHistoryRepository()
         let persistence = HistoryPersistence(destination: disk)
-        do { try await persistence.restore(into: working); XCTFail("Expected malformed metadata read failure") } catch {}
-        let saved = try await persistence.save(HistorySnapshot(recent: [], favorites: []))
-        XCTAssertFalse(saved, "Quit must never replace an unread destination")
-        XCTAssertEqual(sqlite3_exec(db, "DELETE FROM metadata WHERE key='migration'", nil, nil, nil), SQLITE_OK)
-        let recovered = try await disk.snapshot()
-        XCTAssertEqual(recovered.recent.map(\.text), ["synthetic recoverable text"])
+        try await persistence.restore(into: working)
+        let restored = try await working.snapshot()
+        XCTAssertEqual(restored.recent, [clip])
+        let saved = try await persistence.save(restored)
+        XCTAssertTrue(saved)
+        var query: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(db, "SELECT 1 FROM metadata WHERE key='migration' AND value='malformed-json'", -1, &query, nil), SQLITE_OK)
+        defer { sqlite3_finalize(query) }
+        XCTAssertEqual(sqlite3_step(query), SQLITE_ROW)
     }
+
+    func testUnreadableClipsPreventQuitSave() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("history.sqlite")
+        let disk = try SQLiteHistoryRepository(url: url)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, "ALTER TABLE clips RENAME TO unavailable", nil, nil, nil), SQLITE_OK)
+        let persistence = HistoryPersistence(destination: disk)
+        do { try await persistence.restore(into: SQLiteHistoryRepository()); XCTFail("Expected restore to fail") } catch {}
+        let saved = try await persistence.save(.init(recent: [], favorites: []))
+        XCTAssertFalse(saved)
+    }
+
     func testSuccessfulRestorePermitsSavingAndUnattemptedRestoreDoesNot() async throws {
         let disk = try SQLiteHistoryRepository(), working = try SQLiteHistoryRepository()
         let persistence = HistoryPersistence(destination: disk)

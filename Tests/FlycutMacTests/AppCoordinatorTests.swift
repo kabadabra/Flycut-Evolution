@@ -43,26 +43,17 @@ import FlycutPlatform
         }
     }
 
-    func testProductionShapedStartupAndImportLeaveLegacySourceBytesUnchanged() async throws {
+    func testStartupUsesIsolatedSettingsDomain() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let domain = "flycut.synthetic.settings." + UUID().uuidString
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain); try? FileManager.default.removeItem(at: directory) }
-        let source = LegacySourceDiscovery.candidates(home: directory)[0]
-        try FileManager.default.createDirectory(at: source.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let bytes = try PropertyListSerialization.data(fromPropertyList: ["savePreference": 0, "store": ["version": "0.7", "jcList": [["Contents": "Synthetic legacy", "Type": "text", "Position": 0]], "favoritesList": []]], format: .xml, options: 0)
-        try bytes.write(to: source.url)
         let working = try SQLiteHistoryRepository(inMemory: ())
         var requestedDomains: [String] = []
         let app = AppCoordinator(bundleIdentifier: "com.edynamics.flycut", storageDirectory: directory.appendingPathComponent("new-data"), defaultsFactory: { requestedDomains.append($0); return defaults }, repository: working, confirmRecovery: { _, _ in true })
-        app.configure(app.settings) // The same startup settings application used before discovery.
-        let migration = MigrationCoordinator(destination: working, backupDirectory: directory.appendingPathComponent("backups"), memoryDestination: working)
-        let result = try await migration.import(source: source, choice: .importNew)
-        app.configure(result.settingsForAdoption(preserving: app.settings))
+        app.configure(app.settings)
         defaults.synchronize()
         XCTAssertEqual(requestedDomains, ["com.edynamics.flycut.settings.v3"])
-        XCTAssertEqual(try Data(contentsOf: source.url), bytes)
-        XCTAssertEqual(SettingsStore(defaults: defaults).load().saveMode, .never)
         XCTAssertEqual(AppCoordinator.settingsDomain(for: "com.edynamics.flycut.preview"), "com.edynamics.flycut.preview.settings.v3")
         XCTAssertEqual(AppCoordinator.settingsDomain(for: nil), "com.edynamics.flycut.preview.settings.v3")
     }
@@ -113,42 +104,33 @@ import FlycutPlatform
         XCTAssertEqual(Set(next.recent.dropFirst().map(\.id)), Set(synced.recent.prefix(39).map(\.id)))
     }
 
-    func testNeverOnboardingReadsDurableMarkerWithoutRestoringClips() async throws {
+    func testSaveNeverSkipsSetupWithoutRestoringClips() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let domain = "flycut.synthetic.marker." + UUID().uuidString
+        let domain = "flycut.synthetic.established." + UUID().uuidString
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain); try? FileManager.default.removeItem(at: directory) }
         let disk = try SQLiteHistoryRepository(url: directory.appendingPathComponent("history.sqlite"))
-        try await disk.replaceAll(HistorySnapshot(recent: [clip(1)], favorites: [], migration: MigrationMarker(sourceIdentity: "synthetic", importedAt: Date())))
+        try await disk.replaceAll(HistorySnapshot(recent: [clip(1)], favorites: []))
         var initial = FlycutSettings(); initial.saveMode = .never
         SettingsStore(defaults: defaults).save(initial)
         let working = try SQLiteHistoryRepository(inMemory: ())
-        let app = AppCoordinator(bundleIdentifier: "com.edynamics.flycut", storageDirectory: directory, defaultsFactory: { _ in defaults }, repository: working, confirmRecovery: { _, _ in XCTFail("Marker check must not recover history"); return false })
-        let offer = try await app.shouldOfferMigration()
-        XCTAssertFalse(offer)
+        let app = AppCoordinator(bundleIdentifier: "com.edynamics.flycut", storageDirectory: directory, defaultsFactory: { _ in defaults }, repository: working, confirmRecovery: { _, _ in XCTFail("Startup must not recover history"); return false })
+        XCTAssertFalse(app.shouldOfferSetup)
         let memory = try await working.snapshot()
-        XCTAssertTrue(memory.recent.isEmpty); XCTAssertNil(memory.migration)
+        XCTAssertTrue(memory.recent.isEmpty)
         XCTAssertEqual(app.settings.saveMode, .never)
     }
 
-    func testFreshInstallationSkipsImportUntilReadableLegacySourceExists() async throws {
+    func testFreshInstallationOffersSetup() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let home = directory.appendingPathComponent("fresh-home")
-        let domain = "flycut.synthetic.fresh-import." + UUID().uuidString
+        let domain = "flycut.synthetic.fresh." + UUID().uuidString
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain); try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let working = try SQLiteHistoryRepository(inMemory: ())
         let app = AppCoordinator(bundleIdentifier: "com.edynamics.flycut", storageDirectory: directory.appendingPathComponent("app-data"),
-                                 legacyHomeDirectory: home, defaultsFactory: { _ in defaults }, repository: working)
+                                 defaultsFactory: { _ in defaults }, repository: working)
 
-        let withoutSource = try await app.shouldOfferMigration()
-        XCTAssertFalse(withoutSource)
-        let source = LegacySourceDiscovery.candidates(home: home)[0].url
-        try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("synthetic readable source".utf8).write(to: source)
-        let withSource = try await app.shouldOfferMigration()
-        XCTAssertTrue(withSource)
+        XCTAssertTrue(app.shouldOfferSetup)
     }
     private func clip(_ index: Int, collection: CollectionKind = .recent) -> Clip {
         Clip(id: UUID(), text: "Synthetic \(index)", pasteboardType: "text", sourceAppName: nil, sourceBundleURL: nil, capturedAt: nil, collection: collection, order: index)

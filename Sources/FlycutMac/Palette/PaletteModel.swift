@@ -18,7 +18,6 @@ import FlycutCore
     @Published var message: String?
     @Published var storageWarning: String?
     @Published var needsAccessibility = false
-    @Published var showSource = true
     @Published var showHoverPreview = true
     @Published private(set) var hoveredClipID: UUID?
     @Published var previewLength = 40
@@ -123,7 +122,6 @@ import FlycutCore
     }
     func apply(_ settings: FlycutSettings) {
         selection.wraparound = settings.wraparoundPalette
-        showSource = settings.displayClippingSource
         showHoverPreview = settings.showHoverPreview
         previewLength = settings.previewCharacterCount
         previewCount = settings.menuPreviewCount

@@ -59,7 +59,6 @@ public struct FlycutSettings: Codable, Equatable, Sendable {
     public var bezelWidth = 460.0
     public var bezelHeight = 700.0
     public var popUpAnimation = false
-    public var displayClippingSource = true
     public var showHoverPreview = true
     public var saveForgottenClippings = false
     public var saveForgottenFavorites = true
