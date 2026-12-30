@@ -1,7 +1,7 @@
 import Foundation
 
 public enum FlycutVersion {
-    public static let current = "1.0.2"
+    public static let current = "1.0.3"
 }
 
 public enum CollectionKind: String, Codable, Sendable {

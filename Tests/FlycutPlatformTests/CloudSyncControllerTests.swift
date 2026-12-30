@@ -10,6 +10,27 @@ final class CloudSyncControllerTests: XCTestCase {
              sourceAppName: "Test", sourceBundleURL: nil, capturedAt: Date(), collection: .recent, order: 0)
     }
 
+    func testFetchCompletionPersistsProgressWithoutRewritingRecordMetadata() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CloudSyncStateStore(url: directory.appendingPathComponent("state.json"))
+        let fields = [UUID(): Data(repeating: 1, count: 1_000_000)]
+        try store.save(.init(accountID: "test", ledger: .init(deviceID: "A"), systemFields: fields))
+        let controller = CloudSyncController(store: store, accountIdentity: { "test" },
+                                             onRemote: { _ in }, onStatus: { _ in })
+        _ = try await controller.prepare(.init(recent: [], favorites: []), reauthorize: false)
+        let original = try Data(contentsOf: store.url)
+        try await controller.saveFetchedSystemFields([])
+        await controller.completeFetchAttempt()
+        await controller.completeFetchAttempt()
+        let latest = await controller.lastSuccessfulSync
+        let restored = try XCTUnwrap(CloudSyncStateStore(url: store.url).load())
+        XCTAssertNotNil(latest)
+        XCTAssertEqual(restored.lastSuccess, latest)
+        XCTAssertEqual(restored.systemFields, fields)
+        XCTAssertEqual(try Data(contentsOf: store.url), original)
+    }
+
     func testExplicitStartBindsCurrentAccountAndRestoresPendingState() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -20,7 +20,7 @@ public struct CloudClipEntry: Codable, Equatable, Sendable {
 /// Pure merge model; CloudKit transport and local persistence are separate.
 public struct CloudSyncLedger: Codable, Equatable, Sendable {
     public let deviceID: String
-    public private(set) var entries: [UUID: CloudClipEntry] = [:]
+    public package(set) var entries: [UUID: CloudClipEntry] = [:]
     public private(set) var pendingIDs: Set<UUID> = []
     private var lastClock: Date = .distantPast
 
@@ -52,7 +52,12 @@ public struct CloudSyncLedger: Codable, Equatable, Sendable {
             pendingIDs.insert(clip.id)
             changed.append(clip.id)
         }
-        for id in entries.keys.sorted(by: { $0.uuidString < $1.uuidString }) where current[id] == nil && entries[id]?.clip != nil && (includeImages || entries[id]?.isImage != true) {
+        // Only newly missing clips need a deterministic clock order. Historical
+        // tombstones can vastly outnumber the live clipboard.
+        let removed = entries.compactMap { id, entry in
+            entry.clip != nil && current[id] == nil && (includeImages || !entry.isImage) ? id : nil
+        }
+        for id in removed.sorted(by: { $0.uuidString < $1.uuidString }) {
             entries[id] = CloudClipEntry(id: id, clip: nil, changedAt: tick(date), origin: deviceID, imageRecord: entries[id]?.isImage == true ? true : nil)
             pendingIDs.insert(id)
             changed.append(id)

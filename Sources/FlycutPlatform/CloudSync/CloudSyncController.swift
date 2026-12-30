@@ -83,8 +83,7 @@ public actor CloudSyncController: CKSyncEngineDelegate {
         else { next = CloudSyncDiskState(accountID: account, ledger: CloudSyncLedger(deviceID: UUID().uuidString)) }
         _ = next.ledger.recordLocal(snapshot, at: Date(), includeImages: imageSyncEnabled)
         let recovered = next.ledger.applyRemote([], to: snapshot, at: Date(), includeImages: imageSyncEnabled)
-        try store.save(next)
-        state = next
+        state = try store.save(next, replacing: prior)
         fetchApplicationFailed = next.unappliedDownloads == true
         active = true
         return recovered
@@ -113,8 +112,7 @@ public actor CloudSyncController: CKSyncEngineDelegate {
         guard active, var next = state else { return }
         let changed = next.ledger.recordLocal(snapshot, at: Date(), includeImages: imageSyncEnabled)
         guard !changed.isEmpty else { return }
-        try store.save(next)
-        state = next
+        state = try store.save(next, replacing: state)
         queuePendingChanges(ids: changed)
         await onStatus(.syncing)
     }
@@ -135,15 +133,14 @@ public actor CloudSyncController: CKSyncEngineDelegate {
         do {
             let retained = try await apply(merged)
             _ = next.ledger.recordLocal(retained, at: Date(), includeImages: imageSyncEnabled)
-            try store.save(next)
-            state = next
+            state = try store.save(next, replacing: state)
             queuePendingChanges()
             return retained
         } catch {
             fetchApplicationFailed = true
             if var failureState = state {
                 failureState.unappliedDownloads = true
-                try? store.save(failureState)
+                try? store.saveProgress(failureState)
                 state = failureState
             }
             await onStatus(.error("Cloud Sync could not apply downloaded history. Check the history or image storage limit. Local history is available."))
@@ -154,12 +151,12 @@ public actor CloudSyncController: CKSyncEngineDelegate {
         guard var next = state else { return }
         guard !fetchApplicationFailed else {
             next.unappliedDownloads = true
-            do { try store.save(next); state = next } catch {}
+            do { try store.saveProgress(next); state = next } catch {}
             await onStatus(.error("Some downloaded history was not applied. Increase the image limit if needed, then choose Sync Now to retry."))
             return
         }
         next.lastSuccess = Date()
-        do { try store.save(next); state = next; await onStatus(.upToDate(next.lastSuccess)) }
+        do { try store.saveProgress(next); state = next; await onStatus(.upToDate(next.lastSuccess)) }
         catch { await onStatus(.error("Cloud Sync state could not be saved.")) }
     }
 
@@ -181,7 +178,7 @@ public actor CloudSyncController: CKSyncEngineDelegate {
             if enabled {
                 // Previously skipped image records need a fresh fetch cursor.
                 var next = state; next.engineState = nil; next.unappliedDownloads = nil
-                try store.save(next); self.state = next; fetchApplicationFailed = false
+                self.state = try store.save(next, replacing: state); fetchApplicationFailed = false
                 self.engine = nil; try await activate()
             }
         }
@@ -190,7 +187,7 @@ public actor CloudSyncController: CKSyncEngineDelegate {
         guard active else { throw CloudSyncError.notPrepared }
         if fetchApplicationFailed, var next = state {
             next.engineState = nil; next.unappliedDownloads = nil
-            try store.save(next); state = next; fetchApplicationFailed = false
+            state = try store.save(next, replacing: state); fetchApplicationFailed = false
             self.engine = nil; try await activate()
         }
         guard let engine else { throw CloudSyncError.notPrepared }
@@ -211,12 +208,15 @@ public actor CloudSyncController: CKSyncEngineDelegate {
     /// A downloaded record's change tag is required when this Mac edits it.
     func saveFetchedSystemFields(_ records: [CKRecord]) throws {
         guard active, var next = state else { throw CloudSyncError.notPrepared }
+        var changed = false
         for record in records where record.recordID.zoneID == zoneID {
             guard let id = UUID(uuidString: record.recordID.recordName) else { continue }
-            next.systemFields[id] = Self.encodeSystemFields(record)
+            let fields = Self.encodeSystemFields(record)
+            guard next.systemFields[id] != fields else { continue }
+            next.systemFields[id] = fields
+            changed = true
         }
-        try store.save(next)
-        state = next
+        if changed { state = try store.save(next, replacing: state) }
     }
 
     private func checkAccount() async -> Bool {
@@ -274,7 +274,7 @@ public actor CloudSyncController: CKSyncEngineDelegate {
         case .stateUpdate(let update):
             guard var next = state else { return }
             next.engineState = update.stateSerialization
-            do { try store.save(next); state = next }
+            do { try store.saveProgress(next); state = next }
             catch { await onStatus(.error("Cloud Sync state could not be saved.")) }
 
         case .accountChange:
@@ -326,7 +326,7 @@ public actor CloudSyncController: CKSyncEngineDelegate {
             }
             next.ledger.acknowledge(acknowledged)
             do {
-                try store.save(next); state = next
+                if !sent.savedRecords.isEmpty { state = try store.save(next, replacing: state) }
                 if sent.failedRecordSaves.isEmpty || fetchApplicationFailed { await completeUploadAttempt() }
             } catch { await onStatus(.error("Cloud Sync state could not be saved.")) }
             for failure in sent.failedRecordSaves {

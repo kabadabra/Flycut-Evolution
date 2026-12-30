@@ -51,6 +51,14 @@ Schema 3 adds optional favorite metadata while preserving schema 1/2 text, forma
 
 The palette debounces search by 120 ms, performs matching off the main actor, and rejects stale generations. Highlight ranges use original Character offsets. Contiguous matches cover full text; fuzzy scanning is limited to 5,000 characters per clip.
 
+## Local Cloud Sync journal
+
+The first sync save converts the local JSON journal to SQLite at the same path, `Cloud Sync/state.json`. Flycut verifies a staged database before replacing the original. See `Sources/FlycutPlatform/CloudSync/CloudSyncStateStore.swift:71` for migration and `Sources/FlycutPlatform/CloudSync/CloudSyncJournal.swift:99` for incremental commits. Keep the matching `state.json.progress` file with the journal. The CloudKit record format is unchanged. Deletion markers and their server metadata must survive offline Macs reconnecting.
+
+Before testing a signed build on an existing account, quit Flycut and make a private backup of its application support directory, including history, the sync journal and any sidecars. Older builds cannot read the converted journal. Preserve any newer history separately before a downgrade. Never delete the journal to force a reset or mix files from different backups.
+
+For a two-Mac check, use synthetic clips. Disconnect one Mac, edit a favorite and delete a different clip on the other, then restart and reconnect. Confirm both Macs converge, the deleted clip stays absent, and edits sync in both directions. The offline replay test in `Tests/FlycutPlatformTests/CloudSyncStateStoreTests.swift:33` covers the local merge and restart path.
+
 ## Privacy/image/update verification
 
 The image migration upgrades SQLite schema 3 to 4 without rewriting text, RTF, or favorite metadata. Image assets live in the same database, and metadata snapshots do not load PNG blobs. Save-never uses only the working in-memory database; on-quit and after-each-change move referenced assets and history together. Back up a live WAL database through SQLite's backup API, rather than copying only its main file.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Flycut now saves only changed Cloud Sync entries and record metadata. Routine sync progress no longer rewrites the clipboard journal.
+- Large histories spend less time sorting old deletion markers. Flycut keeps those markers to prevent deleted clips from returning when another Mac reconnects.
+- The first Cloud Sync save verifies and converts the local journal to SQLite. The CloudKit record format stays the same. Older builds cannot read the converted journal, so back up your Flycut application support folder before upgrading if you may need to downgrade.
+
 ## 1.0.2 (2026-10-01)
 
 Flycut Evolution 1.0.2 adds faster search and favorite shortcuts, image and file previews, stronger capture controls, and signed update checks. It also fixes plain-text paste in Microsoft Teams, outside-click dismissal, and history limits. Requires macOS 14 or later on Apple Silicon or Intel.
