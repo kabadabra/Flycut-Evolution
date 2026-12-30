@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+- **Paste a saved clip as plain text.** Select a text clipping in History or Favorites and press **Option–Return**, or right-click it and choose **Paste as Plain Text**. Return keeps saved formatting. Shift–Command–V still uses the current clipboard.
+- **See how many copies you have.** Grouped history rows show a copy count. Delete removes only the newest copy and keeps the next one selected. Moving a copy to Favorites keeps the favorite selected.
+- **Choose which copies to export.** History export now includes one copy per group by default. Choose **Export History (All Copies)…** to include every stored copy. Both options export the full history, even during a search.
+- **Keep your search results when you press Tab.** Tab leaves the search field without losing the query or selected row. Use **j** and **k** to navigate the results and **Command–F** to return to search.
+
 ## 1.0.3
 
 - Recent history and search group copies with identical text, formatting and pasteboard type across apps. The list hides source labels. Favorites and stored copies remain intact.
