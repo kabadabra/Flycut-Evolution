@@ -4,7 +4,7 @@
 
 Flycut Evolution is a free, open source clipboard manager for Mac. It keeps copied text, images, and file references within reach, so you can search, preview, and paste them again from the menu bar. Emerging Dynamics maintains this Swift rewrite as a continuation of [TermiT/Flycut](https://github.com/TermiT/Flycut), which was based on [Jumpcut](http://jumpcut.sourceforge.net/). The app remains [MIT licensed](license.txt).
 
-**Version 1.0.2** · **[Download the latest release](https://github.com/kabadabra/Flycut-Evolution/releases/latest)** · [What changed](CHANGELOG.md) · [Report an issue](https://github.com/kabadabra/Flycut-Evolution/issues)
+**Version 1.0.3** · **[Download the latest release](https://github.com/kabadabra/Flycut-Evolution/releases/latest)** · [What changed](CHANGELOG.md) · [Report an issue](https://github.com/kabadabra/Flycut-Evolution/issues)
 
 ## Features
 
@@ -75,6 +75,6 @@ Privacy settings let you exclude applications by bundle identity. The history me
 
 Enable image capture in Images settings to retain copied images/screenshots, preview and paste images, and search their text after local recognition. Existing installations stay text-only until enabled. Fresh installations enable image capture and recognition. Use Preview Image or Copy Extracted Text from an image's context menu. Finder image copies retain the captured image, filename, and original full path. Hover an entry to preview the image and select its filename or path for separate copying. Clicking an image entry pastes its captured pixels. Other copied files retain file references and show names and paths; pasting them requires the originals to remain available. Screenshots and direct image copies may have no filename or path. Older filename-only entries must be copied again. Immediate Shift–Command–V continues to paste current text without formatting; it does not automatically recognize a freshly copied image.
 
-Each image is limited to 16 MiB and 24 million pixels. The default image budget is 200 MiB; older recent images are removed when it fills and image favorites are protected. Image sync has its own opt-in on every Mac, alongside Cloud Sync. Update all synced Macs to 1.0.2 before relying on image, file, or favorite metadata. A file path received from another Mac may not exist locally; document contents are not included in file-reference sync.
+Each image is limited to 16 MiB and 24 million pixels. The default image budget is 200 MiB; older recent images are removed when it fills and image favorites are protected. Image sync has its own opt-in on every Mac, alongside Cloud Sync. Update all synced Macs to 1.0.2 or later before relying on image, file, or favorite metadata. A file path received from another Mac may not exist locally; document contents are not included in file-reference sync.
 
-Check for Updates is available from Settings and the history menu. Automatic checks default off, and you choose downloads/installations. Setup explains capture, shortcuts, permission status, and a guided paste test, and can be reopened at any time. Version 1.0.2 publishes a signed update feed alongside the notarized installer.
+Check for Updates is available from Settings and the history menu. Automatic checks default off, and you choose downloads/installations. Setup explains capture, shortcuts, permission status, and a guided paste test, and can be reopened at any time. Each release includes a signed update feed and a notarized installer.
