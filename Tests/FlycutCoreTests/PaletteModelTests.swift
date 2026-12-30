@@ -23,6 +23,54 @@ final class PaletteModelTests: XCTestCase {
         XCTAssertEqual(state.clips, [favorite, older, other])
     }
 
+    func testGroupedExportIgnoresSearchAndKeepsFullHistoryAvailable() throws {
+        let newest = clip("A"), other = clip("B"), older = clip("A")
+        let favorites = [clip("A", .favorite), clip("A", .favorite)]
+        var state = PaletteSelection()
+        state.update(.init(recent: [newest, other, older], favorites: favorites))
+        state.query = "B"
+        state.setSearchResults([other])
+        XCTAssertTrue(state.hasGroupedCopies)
+        XCTAssertEqual(state.collectionForExport(), [newest, other])
+        XCTAssertEqual(try ClipExport.make(state.collectionForExport(), assets: []).data, Data("B\nA".utf8))
+        XCTAssertEqual(state.collectionForExport(includingCopies: true), [newest, other, older])
+        state.collection = .favorite
+        XCTAssertFalse(state.hasGroupedCopies)
+        XCTAssertEqual(state.collectionForExport(), favorites)
+    }
+
+    func testMovingGroupedClipToFavoritesKeepsTheMovedClipSelected() async throws {
+        let repository = try SQLiteHistoryRepository()
+        let newest = clip("A"), older = clip("A")
+        try await repository.replaceAll(.init(recent: [newest, older], favorites: []))
+        var state = PaletteSelection()
+        state.update(try await repository.snapshot())
+        state.update(try await HistoryService(repository: repository).favorite(id: newest.id))
+        XCTAssertEqual(state.selectedID, newest.id)
+        XCTAssertEqual(state.selected?.collection, .favorite)
+        XCTAssertEqual(state.collectionForExport().map(\.id), [older.id])
+    }
+
+    func testDeletingGroupedResultRevealsOnlyNextCopyAndKeepsSelection() async throws {
+        let repository = try SQLiteHistoryRepository()
+        let newest = clip("A"), other = clip("AB"), older = clip("A"), oldest = clip("A")
+        let favorite = clip("A", .favorite)
+        try await repository.replaceAll(.init(recent: [newest, other, older, oldest], favorites: [favorite]))
+        var state = PaletteSelection()
+        state.update(try await repository.snapshot())
+        state.query = "A"
+        state.setSearchResults(state.filteredSourceClips)
+        state.select(newest.id)
+        XCTAssertEqual(state.copyCount(for: newest.id), 3)
+        XCTAssertEqual(state.copyCount(for: favorite.id), 1)
+        let after = try await HistoryService(repository: repository).delete(id: newest.id)
+        state.update(after)
+        state.setSearchResults(state.filteredSourceClips)
+        XCTAssertEqual(state.allClips.map(\.id), [favorite.id, other.id, older.id, oldest.id])
+        XCTAssertEqual(state.selectedID, older.id)
+        XCTAssertEqual(state.copyCount(for: older.id), 2)
+    }
+
     func testGroupingPreservesFormattingTypesFilesAndDifferentTextBeyondPreview() throws {
         let prefix = String(repeating: "a", count: 50)
         func item(_ type: String, rtf: Data? = nil, files: [ClipFile]? = nil) -> Clip {

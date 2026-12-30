@@ -4,6 +4,22 @@ import FlycutCore
 @testable import FlycutMac
 
 @MainActor final class PaletteShortcutTests: XCTestCase {
+    func testPlainPasteRequiresOptionReturnAndAVisibleTextRow() throws {
+        XCTAssertTrue(PaletteKeyboard.isPlainPaste(keyCode: 36, modifiers: .option))
+        XCTAssertTrue(PaletteKeyboard.isPlainPaste(keyCode: 76, modifiers: [.option, .numericPad]))
+        XCTAssertFalse(PaletteKeyboard.isPlainPaste(keyCode: 36, modifiers: []))
+        XCTAssertFalse(PaletteKeyboard.isPlainPaste(keyCode: 36, modifiers: [.option, .command]))
+        XCTAssertFalse(PaletteKeyboard.isPlainPaste(keyCode: 51, modifiers: .option))
+        let model = PaletteModel()
+        let file = Clip(id: UUID(), text: "file", pasteboardType: "file", sourceAppName: nil,
+                        sourceBundleURL: nil, capturedAt: nil, collection: .recent, order: 0,
+                        files: [try ClipFile(url: URL(fileURLWithPath: "/tmp/example"))])
+        model.selection.update(.init(recent: [file], favorites: []))
+        model.perform = { _ in XCTFail("Unexpected paste") }
+        model.handlePlainRowClick(file.id)
+        model.handlePlainRowClick(UUID())
+    }
+
     func testVisibleAndHiddenFavoriteActivationUseDifferentBindings() {
         let model = PaletteModel()
         let favorite = Clip(id: UUID(), text: "favorite", pasteboardType: "text", sourceAppName: nil, sourceBundleURL: nil,

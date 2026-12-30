@@ -9,6 +9,7 @@ struct PaletteRow: View {
     let previewLength: Int
     let onClick: (Int) -> Void
     let onHover: (Bool) -> Void
+    var copyCount = 1
     var shortcutNumber: Int? = nil
     var searchResult: ClipSearchResult? = nil
     var favoriteShortcutConflict = false
@@ -58,6 +59,10 @@ struct PaletteRow: View {
                 .contentShape(Rectangle())
                 .overlay { ImmediateRowClickSurface(onClick: onClick, onHover: onHover) }
                 HStack(spacing: 6) {
+                    if copyCount > 1 {
+                        Text("\(copyCount) copies").font(.caption).foregroundStyle(.secondary)
+                            .fixedSize().help("Delete removes only the newest copy.")
+                    }
                     if clip.collection == .favorite {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(.secondary)
                     }

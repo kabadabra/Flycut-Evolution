@@ -149,7 +149,13 @@ import FlycutCore
         selection.select(id)
         if clickCount == 1 { activateSelection() }
     }
+    func deleteRow(_ id: UUID) {
+        guard selection.clips.contains(where: { $0.id == id }) else { return }
+        selection.select(id)
+        perform(.delete)
+    }
     func handlePlainRowClick(_ id: UUID) {
+        guard selection.clips.contains(where: { $0.id == id && $0.contentKind == .text }) else { return }
         selection.select(id)
         perform(.activatePlain)
     }

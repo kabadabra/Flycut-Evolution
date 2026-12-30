@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import FlycutCore
 @testable import FlycutMac
@@ -7,6 +8,51 @@ import FlycutCore
         Clip(id: UUID(), text: text, pasteboardType: "text", sourceAppName: nil, sourceBundleURL: nil, capturedAt: nil,
              collection: favorite ? .favorite : .recent, order: rank)
     }
+    func testLeavingSearchWithUnchangedQueryKeepsGroupedResultsAndSelection() async {
+        let model = PaletteModel()
+        let styled = clip("Styled sample"), second = clip("Styled text")
+        model.updateSnapshot(.init(recent: [styled, second, clip("Styled sample"), clip("Other")], favorites: []))
+        model.selection.query = "sty"
+        await model.searchTask?.value
+        model.selection.select(second.id)
+        let matches = model.visibleClips.map(\.id)
+        XCTAssertEqual(Set(matches), [styled.id, second.id])
+
+        // Ending field editing can commit the same value again.
+        model.selection.query = "sty"
+        XCTAssertEqual(model.visibleClips.map(\.id), matches)
+        XCTAssertEqual(model.selection.selected?.id, second.id)
+        XCTAssertEqual(model.selection.copyCount(for: styled.id), 2)
+        model.selection.query = "other"
+        XCTAssertTrue(model.visibleClips.isEmpty)
+        await model.searchTask?.value
+        XCTAssertEqual(model.visibleClips.map(\.text), ["Other"])
+    }
+
+    func testTabLeavesSearchEditorAndEnablesListCommands() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let editor = NSTextView(frame: window.contentView!.bounds)
+        window.contentView?.addSubview(editor)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        let model = PaletteModel()
+        var actions: [PaletteCommand] = []
+        model.perform = { actions.append($0) }
+        let keyboard = PaletteKeyboard(model: model) { $0 === window }
+        defer { withExtendedLifetime(keyboard) {} }
+        func send(_ key: String, code: UInt16) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            NSApp.sendEvent(event)
+        }
+        try send("\t", code: 48)
+        XCTAssertFalse(window.firstResponder is NSTextView)
+        try send("j", code: 38)
+        XCTAssertEqual(actions, [.next])
+    }
+
     func testNewerSearchWinsAfterQuerySnapshotAndFilterChanges() async {
         let model = PaletteModel()
         let a = clip("Alpha"), b = clip("Beta"), f = clip("Beta favorite", favorite: true)

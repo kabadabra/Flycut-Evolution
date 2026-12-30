@@ -39,6 +39,26 @@ import FlycutCore
         XCTAssertEqual(actions, [.activatePlain])
     }
 
+    func testStaleMenuActionsNeverTargetTheRevealedCopy() {
+        let model = PaletteModel()
+        let clips = (0..<3).map { index in
+            Clip(id: UUID(), text: index == 0 ? "Other" : "Grouped", pasteboardType: "text",
+                 sourceAppName: nil, sourceBundleURL: nil, capturedAt: nil, collection: .recent, order: index)
+        }
+        model.updateSnapshot(.init(recent: clips, favorites: []))
+        var actions: [PaletteCommand] = []
+        model.perform = { actions.append($0) }
+        model.deleteRow(clips[1].id)
+        XCTAssertEqual(model.selection.selectedID, clips[1].id)
+        XCTAssertEqual(actions, [.delete])
+
+        model.updateSnapshot(.init(recent: [clips[0], clips[2]], favorites: []))
+        model.deleteRow(clips[1].id)
+        model.handlePlainRowClick(clips[1].id)
+        XCTAssertEqual(model.selection.selectedID, clips[2].id)
+        XCTAssertEqual(actions, [.delete])
+    }
+
     func testPresentationReturnsToNewestRecentClip() {
         let model = PaletteModel()
         let newest = Clip(id: UUID(), text: "newest", pasteboardType: "text", sourceAppName: nil,

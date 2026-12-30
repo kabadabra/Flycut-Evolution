@@ -34,7 +34,12 @@ struct PaletteView: View {
                         Button("Cancel Ignore Next Copy", action: model.cancelIgnoreNextCopy)
                     } else { Button("Ignore Next Copy", action: model.ignoreNextCopy) }
                     Divider()
-                    Button("Export Collection…") { model.perform(.exportAll) }
+                    if model.selection.hasGroupedCopies {
+                        Button("Export History (One per Group)…") { model.perform(.exportAll) }
+                        Button("Export History (All Copies)…") { model.perform(.exportIncludingCopies) }
+                    } else {
+                        Button("Export Collection…") { model.perform(.exportAll) }
+                    }
                     Button("Clear All Recents…") { confirmClear = true }
                     Divider()
                     Button("Keyboard Help") { showHelp.toggle() }
@@ -76,6 +81,7 @@ struct PaletteView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
                                 }
                             }
+                            let copyCount = model.selection.copyCount(for: clip.id)
                             PaletteRow(clip: clip, selected: clip.id == model.selection.selectedID,
                                        hovered: clip.id == model.hoveredClipID,
                                        showType: model.showTypes, previewLength: model.previewLength,
@@ -85,7 +91,7 @@ struct PaletteView: View {
                                            searching = false
                                            model.handleRowClick(clip.id, clickCount: count)
                                        }, onHover: { inside in updateHover(clip.id, inside: inside) },
-                                       shortcutNumber: index < 9 ? index+1 : nil, searchResult: model.result(for: clip.id),
+                                       copyCount: copyCount, shortcutNumber: index < 9 ? index+1 : nil, searchResult: model.result(for: clip.id),
                                        favoriteShortcutConflict: model.conflictingFavoriteIDs.contains(clip.id), images: model.images)
                             .contentShape(Rectangle())
                             .overlay(alignment: .trailing) {
@@ -95,6 +101,9 @@ struct PaletteView: View {
                             }
                             .accessibilityAction(named: "Activate Clipping") { model.selection.select(clip.id); model.activateSelection() }
                             .contextMenu {
+                                if clip.contentKind == .text {
+                                    Button("Paste as Plain Text") { model.handlePlainRowClick(clip.id) }
+                                }
                                 Button(clip.collection == .favorite ? "Copy Favorite" : "Copy and Move to Top") { model.copyToTop(clip.id) }
                                 Button("Move to Favorites") { model.selection.select(clip.id); model.perform(.favorite) }
                                     .disabled(clip.collection == .favorite)
@@ -111,7 +120,9 @@ struct PaletteView: View {
                                     }
                                 }
                                 Button("Export…") { model.selection.select(clip.id); model.perform(.exportSelected) }
-                                Button("Delete") { model.selection.select(clip.id); model.perform(.delete) }
+                                Button(copyCount > 1 ? "Delete Newest Copy" : "Delete") {
+                                    model.deleteRow(clip.id)
+                                }
                             }.id(clip.id)
                         }
                     }
@@ -129,7 +140,7 @@ struct PaletteView: View {
                 Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("Keyboard help")
             }
             if showHelp {
-                Text("↑/↓ or j/k · Home/End · Page Up/Down · ⌘1–9 activate visible item · ⌥⌘1–9 favorite\nSingle-click or Return to paste with saved formatting · Esc close\n⇧⌘V (or your chosen shortcut) pastes the current clipboard as plain text\n⌥⌘V opens history (configurable) · Search includes favorites and recents\nHover a clipping to preview it when enabled · Delete remove · f favorite · F switch list\ns save selected · S save collection · Tab leave search · ⌘F search.")
+                Text("↑/↓ or j/k · Home/End · Page Up/Down · ⌘1–9 activate visible item · ⌥⌘1–9 favorite\nClick or Return to paste · ⌥Return to paste selected text without formatting · Esc close\n⇧⌘V (or your chosen shortcut) pastes the current clipboard as plain text\n⌥⌘V opens history (configurable) · Search includes favorites and recents\nHover a clipping to preview it when enabled · Delete removes one copy · f favorite · F switch list\ns save selected · S save collection (one per group) · Tab leave search · ⌘F search.")
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)

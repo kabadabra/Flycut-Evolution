@@ -1,17 +1,35 @@
 import Foundation
 
 public struct PaletteSelection: Sendable {
-    public var query = "" { didSet { searchClips = nil; if query.isEmpty { reconcile() } } }
+    public var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            searchClips = nil
+            if query.isEmpty { reconcile() }
+        }
+    }
     public var collection = CollectionKind.recent { didSet { searchClips = nil; if query.isEmpty { reconcile() } } }
     public var wraparound = false
     public private(set) var selectedID: UUID?
     public private(set) var snapshotRevision = UUID()
     private var snapshot = HistorySnapshot(recent: [], favorites: [])
     private var visibleRecents: [Clip] = []
+    private var groupedCounts: [UUID: Int] = [:]
+    public var hasGroupedCopies: Bool { collection == .recent && !groupedCounts.isEmpty }
+    public func copyCount(for id: UUID) -> Int { groupedCounts[id] ?? 1 }
+    public func collectionForExport(includingCopies: Bool = false) -> [Clip] {
+        if collection == .favorite { return snapshot.favorites }
+        return includingCopies ? snapshot.recent : visibleRecents
+    }
     private struct RecentTextKey: Hashable {
         let text: Data
         let formattedRTF: Data?
         let pasteboardType: String
+        init(_ clip: Clip) {
+            text = Data(clip.text.utf8)
+            formattedRTF = clip.formattedRTF
+            pasteboardType = clip.pasteboardType
+        }
     }
     public init() {}
     private var searchClips: [Clip]?
@@ -25,14 +43,28 @@ public struct PaletteSelection: Sendable {
     public mutating func setSearchResults(_ clips: [Clip]) { searchClips = clips; reconcile() }
     public var selected: Clip? { clips.first { $0.id == selectedID } }
     public mutating func update(_ snapshot: HistorySnapshot) {
+        // A deleted representative can reveal an older copy elsewhere in the list.
+        var previousGroup: RecentTextKey?
+        if let selectedID, groupedCounts[selectedID] != nil,
+           !snapshot.favorites.contains(where: { $0.id == selectedID }),
+           let clip = visibleRecents.first(where: { $0.id == selectedID }) {
+            previousGroup = RecentTextKey(clip)
+        }
         self.snapshot = snapshot
         // Recents arrive newest first. Only group the presentation, keeping every stored ID.
-        var seen = Set<RecentTextKey>()
+        var newest: [RecentTextKey: UUID] = [:]
+        groupedCounts = [:]
         visibleRecents = snapshot.recent.filter { clip in
             guard clip.contentKind == .text else { return true }
-            let key = RecentTextKey(text: Data(clip.text.utf8), formattedRTF: clip.formattedRTF, pasteboardType: clip.pasteboardType)
-            return seen.insert(key).inserted
+            let key = RecentTextKey(clip)
+            if let id = newest[key] {
+                groupedCounts[id, default: 1] += 1
+                return false
+            }
+            newest[key] = clip.id
+            return true
         }
+        if let previousGroup, let replacement = newest[previousGroup] { selectedID = replacement }
         snapshotRevision = UUID()
         searchClips = nil
         if query.isEmpty { reconcile() }
@@ -58,7 +90,7 @@ public struct PaletteSelection: Sendable {
 
 public enum PaletteCommand: Equatable, Sendable {
     case activateID(UUID)
-    case activate, activatePlain, dismiss, favorite, switchCollection, exportSelected, exportAll, delete, next, previous, digit(Int), copyToTop(UUID)
+    case activate, activatePlain, dismiss, favorite, switchCollection, exportSelected, exportAll, exportIncludingCopies, delete, next, previous, digit(Int), copyToTop(UUID)
     public static func resolve(keyCode: UInt16, key: String, editingSearch: Bool) -> Self? {
         if keyCode == 53 { return .dismiss }
         if keyCode == 36 || keyCode == 76 { return .activate }

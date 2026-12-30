@@ -318,7 +318,8 @@ import FlycutPlatform
             guard let clip = model.selection.selected else { return }
             enqueue { _ = try await $0.history.delete(id: clip.id) }
         case .exportSelected: if let clip = model.selection.selected { export([clip]) }
-        case .exportAll: export(model.selection.collection == .recent ? snapshot.recent : snapshot.favorites)
+        case .exportAll: export(model.selection.collectionForExport())
+        case .exportIncludingCopies: export(model.selection.collectionForExport(includingCopies: true))
         }
     }
     private func copyOrPaste(_ mode: PasteMode, plain: Bool, forceMoveToTop: Bool = false, explicitClip: Clip? = nil) {

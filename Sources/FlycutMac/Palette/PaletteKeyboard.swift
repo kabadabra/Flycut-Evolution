@@ -11,6 +11,9 @@ import FlycutCore
         if flags == [.command, .option] { return .favorite(digit) }
         return nil
     }
+    static func isPlainPaste(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        (keyCode == 36 || keyCode == 76) && modifiers.intersection([.command, .control, .option, .shift]) == .option
+    }
     private var monitor: Any?
     init(model: PaletteModel, owns: @escaping (NSWindow?) -> Bool) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -23,6 +26,11 @@ import FlycutCore
                 }
                 return nil
             }
+            if Self.isPlainPaste(keyCode: event.keyCode, modifiers: event.modifierFlags),
+               let clip = model.selection.selected, clip.contentKind == .text {
+                model.handlePlainRowClick(clip.id)
+                return nil
+            }
             let editing = event.window?.firstResponder is NSTextView
             let modifiers = event.modifierFlags.intersection([.command, .control, .option])
             if modifiers == .command, event.charactersIgnoringModifiers == "f" {
@@ -30,6 +38,8 @@ import FlycutCore
             }
             guard modifiers.isEmpty else { return event }
             switch event.keyCode {
+            case 48 where editing && !event.modifierFlags.contains(.shift):
+                event.window?.makeFirstResponder(nil)
             case 125: model.selection.move(1)
             case 126: model.selection.move(-1)
             case 115 where !editing: model.selection.home()
